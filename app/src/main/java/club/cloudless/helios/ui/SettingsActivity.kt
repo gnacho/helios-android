@@ -2,8 +2,11 @@ package club.cloudless.helios.ui
 
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.viewModels
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,6 +26,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,14 +34,24 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import club.cloudless.helios.BuildConfig
+import club.cloudless.helios.HeliosApp
+import club.cloudless.helios.R
 import club.cloudless.helios.config.ConfigStore
 import club.cloudless.helios.data.ApiResult
 import club.cloudless.helios.data.HeliosApi
+import club.cloudless.helios.update.InstallPermissionDialog
+import club.cloudless.helios.update.UpdateDialog
+import club.cloudless.helios.update.UpdateMessage
+import club.cloudless.helios.update.UpdateUiState
+import club.cloudless.helios.update.UpdateViewModel
 import club.cloudless.helios.widget.WidgetRefreshWorker
 import club.cloudless.helios.widget.WidgetText
 import kotlinx.coroutines.Dispatchers
@@ -47,8 +61,21 @@ import kotlinx.coroutines.withContext
 /**
  * Server URL and API token. The token is created in Helios Settings (API
  * tokens) and only needs the read scope for the widget.
+ *
+ * This is the app's only Compose screen, so it also hosts the in-app updater:
+ * the check runs when it opens and a "Buscar actualizaciones" row lives below
+ * the diagnostics.
  */
 class SettingsActivity : ComponentActivity() {
+
+    private val updateViewModel: UpdateViewModel by viewModels {
+        val app = application as HeliosApp
+        UpdateViewModel.factory(
+            app.updateRepository,
+            app.updateInstaller,
+            BuildConfig.VERSION_NAME,
+        )
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,6 +83,23 @@ class SettingsActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
+                    val updateState by updateViewModel.state.collectAsStateWithLifecycle()
+
+                    // Announce a newer release on open (at most once a day) and report what an
+                    // on-demand check found.
+                    LaunchedEffect(Unit) { updateViewModel.checkOnStart() }
+                    LaunchedEffect(updateState.message) {
+                        val message = updateState.message ?: return@LaunchedEffect
+                        val text = when (message) {
+                            UpdateMessage.UpToDate -> getString(R.string.update_up_to_date)
+                            is UpdateMessage.RateLimited -> getString(R.string.update_rate_limited)
+                            UpdateMessage.CheckFailed -> getString(R.string.update_check_failed)
+                            UpdateMessage.DownloadFailed -> getString(R.string.update_download_failed)
+                        }
+                        Toast.makeText(this@SettingsActivity, text, Toast.LENGTH_LONG).show()
+                        updateViewModel.messageShown()
+                    }
+
                     SettingsScreen(
                         initialUrl = cfg.baseUrl,
                         initialToken = cfg.token,
@@ -72,7 +116,35 @@ class SettingsActivity : ComponentActivity() {
                             )
                             finish()
                         },
+                        updateState = updateState,
+                        onCheckUpdates = updateViewModel::checkNow,
+                        onShowUpdate = updateViewModel::showAnnouncement,
                     )
+
+                    if (updateState.update != null && !updateState.announced) {
+                        UpdateDialog(
+                            state = updateState,
+                            onDownload = updateViewModel::download,
+                            onInstall = updateViewModel::install,
+                            onOpenRelease = { url ->
+                                runCatching {
+                                    startActivity(
+                                        Intent(Intent.ACTION_VIEW, url.toUri())
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                    )
+                                }
+                            },
+                            onLater = updateViewModel::dismissAnnouncement,
+                            onSkip = updateViewModel::skip,
+                            onCancelDownload = updateViewModel::cancelDownload,
+                        )
+                    }
+                    if (updateState.needsInstallPermission) {
+                        InstallPermissionDialog(
+                            onAllow = updateViewModel::openInstallSettings,
+                            onDismiss = updateViewModel::installPermissionHandled,
+                        )
+                    }
                 }
             }
         }
@@ -130,6 +202,9 @@ private fun SettingsScreen(
     initialToken: String,
     onSave: (String, String) -> Unit,
     onOpenApp: () -> Unit,
+    updateState: UpdateUiState,
+    onCheckUpdates: () -> Unit,
+    onShowUpdate: () -> Unit,
 ) {
     var url by remember { mutableStateOf(initialUrl.ifEmpty { "https://panelsolar.duckdns.org" }) }
     var token by remember { mutableStateOf(initialToken) }
@@ -222,5 +297,45 @@ private fun SettingsScreen(
         TextButton(onClick = onOpenApp) { Text("Abrir Helios sin guardar") }
         Spacer(Modifier.height(16.dp))
         Diagnostics()
+
+        Spacer(Modifier.height(16.dp))
+        UpdateRow(
+            state = updateState,
+            onCheck = onCheckUpdates,
+            onShowUpdate = onShowUpdate,
+        )
+    }
+}
+
+/**
+ * "Buscar actualizaciones": pregunta a GitHub cuando no se sabe nada y reabre el
+ * anuncio cuando ya se encontró una versión más reciente.
+ */
+@Composable
+private fun UpdateRow(state: UpdateUiState, onCheck: () -> Unit, onShowUpdate: () -> Unit) {
+    val release = state.update?.latest
+    val subtitle = when {
+        state.checking -> stringResource(R.string.update_checking)
+        state.ready != null -> stringResource(R.string.update_ready, state.ready)
+        release != null -> stringResource(R.string.update_available_row, release.version)
+        else -> null
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = !state.checking) {
+                if (release != null) onShowUpdate() else onCheck()
+            }
+            .padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(stringResource(R.string.update_check), style = MaterialTheme.typography.bodyLarge)
+        if (subtitle != null) {
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
