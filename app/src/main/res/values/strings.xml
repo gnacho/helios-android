@@ -8,4 +8,26 @@
     <string name="shortcut_settings_long">Configurar servidor y token</string>
     <string name="charger_widget_label">Coche · Helios</string>
     <string name="charger_widget_description">Estado del cargador del coche</string>
+
+    <!-- Actualizaciones -->
+    <string name="update_check">Buscar actualizaciones</string>
+    <string name="update_checking">Comprobando…</string>
+    <string name="update_available_row">Versión %1$s disponible</string>
+    <string name="update_available_title">Versión %1$s disponible</string>
+    <string name="update_download_install">Descargar e instalar</string>
+    <string name="update_install">Instalar</string>
+    <string name="update_release_page">Página de la versión</string>
+    <string name="update_later">Más tarde</string>
+    <string name="update_skip">Omitir esta versión</string>
+    <string name="update_cancel">Cancelar descarga</string>
+    <string name="update_downloading">Descargando… %1$d%%</string>
+    <string name="update_ready">Versión %1$s lista para instalar</string>
+    <string name="update_up_to_date">Esta es la versión más reciente</string>
+    <string name="update_check_failed">No se pudo contactar con GitHub</string>
+    <string name="update_rate_limited">GitHub no acepta comprobaciones ahora mismo; inténtalo más tarde</string>
+    <string name="update_download_failed">La descarga falló</string>
+    <string name="update_permission_title">Permitir instalaciones</string>
+    <string name="update_permission_message">Android necesita tu permiso para que esta app instale la actualización. Concédelo en el ajuste del sistema que se abrirá a continuación.</string>
+    <string name="update_permission_open">Abrir ajuste</string>
+    <string name="update_permission_dismiss">Cancelar</string>
 </resources>
