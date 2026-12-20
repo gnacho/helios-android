@@ -28,13 +28,27 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val cfg = ConfigStore.create(this)
-        if (!cfg.isConfigured()) {
-            startActivity(Intent(this, SettingsActivity::class.java))
+        // Settings can hand over a URL that was typed but not saved, which is
+        // what "open without saving" means. Anything stored wins only when no
+        // URL came with the intent.
+        val typed = intent?.getStringExtra(EXTRA_BASE_URL)?.trim().orEmpty()
+        val url = if (ConfigStore.canOpen(typed)) typed else cfg.baseUrl
+        if (!ConfigStore.canOpen(url)) {
+            // Returning in silence is what made this look broken: the activity
+            // bounced back and the screen only flickered.
+            startActivity(
+                Intent(this, SettingsActivity::class.java)
+                    .putExtra(SettingsActivity.EXTRA_MESSAGE, "Escribe la dirección del servidor para poder abrirlo"),
+            )
             finish()
             return
         }
-        WidgetRefreshWorker.schedule(this)
-        open(cfg.baseUrl)
+        // Only the widget needs the token, so scheduling it is conditional while
+        // opening the site is not.
+        if (cfg.isConfigured()) {
+            WidgetRefreshWorker.schedule(this)
+        }
+        open(url)
     }
 
     private fun open(url: String) {
@@ -83,9 +97,12 @@ class MainActivity : Activity() {
         finish()
     }
 
-    private companion object {
+    companion object {
+        /** A URL typed in Settings and not saved, so the site can be opened as is. */
+        const val EXTRA_BASE_URL = "base_url"
+
         /** Browsers that implement Trusted Web Activity, Chrome first. */
-        val TWA_BROWSERS = listOf(
+        private val TWA_BROWSERS = listOf(
             "com.android.chrome",
             "com.chrome.beta",
             "com.chrome.dev",

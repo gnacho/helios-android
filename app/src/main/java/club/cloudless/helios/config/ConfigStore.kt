@@ -26,7 +26,13 @@ class ConfigStore(context: Context) {
         get() = prefs.getString(KEY_TOKEN, "")?.trim().orEmpty()
         set(value) = prefs.edit().putString(KEY_TOKEN, value.trim()).apply()
 
-    fun isConfigured(): Boolean = baseUrl.startsWith("http") && token.isNotEmpty()
+    /**
+     * Enough for the widget, which calls the API and therefore needs the token
+     * too. Opening the site is a different question, answered by
+     * [Companion.canOpen]: it is a plain navigation, and the browser has no use
+     * for a token.
+     */
+    fun isConfigured(): Boolean = isConfigured(baseUrl, token)
 
     fun saveSnapshot(snapshot: WidgetSnapshot) {
         prefs.edit()
@@ -61,5 +67,15 @@ class ConfigStore(context: Context) {
         private const val KEY_ERROR = "error"
 
         fun create(context: Context): ConfigStore = ConfigStore(context)
+
+        /**
+         * Kept out of the instance so both predicates can be tested without
+         * SharedPreferences, and so a URL that was typed but never saved can be
+         * checked with the same rule as a stored one.
+         */
+        fun canOpen(baseUrl: String): Boolean = baseUrl.trim().startsWith("http")
+
+        fun isConfigured(baseUrl: String, token: String): Boolean =
+            canOpen(baseUrl) && token.isNotEmpty()
     }
 }

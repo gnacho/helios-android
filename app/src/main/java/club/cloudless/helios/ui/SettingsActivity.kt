@@ -80,6 +80,12 @@ class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val cfg = ConfigStore.create(this)
+        // Said once, on the way in: MainActivity sends us back here when there is
+        // no address to open, and until now it did so without saying anything.
+        intent?.getStringExtra(EXTRA_MESSAGE)?.takeIf { it.isNotBlank() }?.let {
+            Toast.makeText(this, it, Toast.LENGTH_LONG).show()
+            intent.removeExtra(EXTRA_MESSAGE)
+        }
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -109,10 +115,11 @@ class SettingsActivity : ComponentActivity() {
                             WidgetRefreshWorker.schedule(this)
                             WidgetRefreshWorker.refreshNow(this)
                         },
-                        onOpenApp = {
+                        onOpenApp = { url ->
                             startActivity(
                                 Intent(this, MainActivity::class.java)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                                    .putExtra(MainActivity.EXTRA_BASE_URL, url),
                             )
                             finish()
                         },
@@ -148,6 +155,11 @@ class SettingsActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    companion object {
+        /** Why we are back on this screen, shown as a toast. */
+        const val EXTRA_MESSAGE = "message"
     }
 }
 
@@ -201,7 +213,7 @@ private fun SettingsScreen(
     initialUrl: String,
     initialToken: String,
     onSave: (String, String) -> Unit,
-    onOpenApp: () -> Unit,
+    onOpenApp: (String) -> Unit,
     updateState: UpdateUiState,
     onCheckUpdates: () -> Unit,
     onShowUpdate: () -> Unit,
@@ -274,7 +286,7 @@ private fun SettingsScreen(
             Button(
                 onClick = {
                     onSave(normalized(), token.trim())
-                    onOpenApp()
+                    onOpenApp(normalized())
                 },
                 enabled = url.isNotBlank() && token.isNotBlank(),
             ) { Text("Guardar y abrir") }
@@ -294,7 +306,14 @@ private fun SettingsScreen(
         }
 
         Spacer(Modifier.height(8.dp))
-        TextButton(onClick = onOpenApp) { Text("Abrir Helios sin guardar") }
+        // The typed address travels with the intent, which is what makes this
+        // "without saving" rather than "not at all": no token is involved in
+        // opening the site. Disabled without an address, because there would be
+        // nothing to open.
+        TextButton(
+            onClick = { onOpenApp(normalized()) },
+            enabled = ConfigStore.canOpen(normalized()),
+        ) { Text("Abrir Helios sin guardar") }
         Spacer(Modifier.height(16.dp))
         Diagnostics()
 
