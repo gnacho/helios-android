@@ -34,6 +34,15 @@ android {
         versionName = "0.2.2"
     }
 
+    // AGP otherwise puts the dependency list in the APK signing block, encrypted with a
+    // Google Play key. Only Play can read it, and this app is only ever installed from
+    // the APK on GitHub Releases, so the block serves nobody and rules out anyone
+    // reproducing this build.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
