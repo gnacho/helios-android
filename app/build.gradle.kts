@@ -30,8 +30,8 @@ android {
         applicationId = "club.cloudless.helios"
         minSdk = 29
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.2.2"
+        versionCode = 5
+        versionName = "0.2.3"
     }
 
     // AGP otherwise puts the dependency list in the APK signing block, encrypted with a
